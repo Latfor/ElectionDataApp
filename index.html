@@ -151,11 +151,12 @@
   map.createPane("labelPane").style.zIndex = 470;
   map.getPane("labelPane").style.pointerEvents = "none";
   var edRenderer = L.canvas({ pane: "edPane", padding: 0.3 });
+  var ntaRenderer = L.svg({ pane: "ntaPane" });
 
   var COUNTY_LABEL_ZOOM = 8, NTA_LABEL_ZOOM = 12;
   var overlays = {
     county: { lines: null, labels: null, minZoom: COUNTY_LABEL_ZOOM, chk: "countyChk" },
-    nta:    { lines: null, labels: null, minZoom: NTA_LABEL_ZOOM,    chk: "ntaChk" },
+    nta:    { lines: null, labels: L.layerGroup(), feats: null, minZoom: NTA_LABEL_ZOOM, chk: "ntaChk" },
     assembly: { lines: null, labels: L.layerGroup(), feats: null, minZoom: 0, chk: "assemblyChk" },
     senate:   { lines: null, labels: L.layerGroup(), feats: null, minZoom: 0, chk: "senateChk" },
     congress: { lines: null, labels: L.layerGroup(), feats: null, minZoom: 0, chk: "congressChk" }
@@ -176,15 +177,20 @@
     });
     return g;
   }
+  /* refreshOverlay: for NTA, only manage the boundary lines; labels are handled by refreshEdLabels */
+  function isNtaOverlay(o) { return o === overlays.nta; }
   function refreshOverlay(o) {
     if (!o.lines) return;
     var on = document.getElementById(o.chk).checked;
     if (on) o.lines.addTo(map); else map.removeLayer(o.lines);
+    // NTA and district labels are placed by refreshEdLabels (collision-aware); skip static label toggle for them
+    if (isNtaOverlay(o) || o === overlays.assembly || o === overlays.senate || o === overlays.congress) return;
+    if (!o.labels) return;
     var showLbl = on && map.getZoom() >= o.minZoom;
     if (showLbl) o.labels.addTo(map); else map.removeLayer(o.labels);
   }
   function refreshOverlays() { Object.keys(overlays).forEach(function (k) { refreshOverlay(overlays[k]); }); }
-  map.on("zoomend", refreshOverlays);
+  map.on("zoomend", function () { refreshOverlays(); refreshEdLabels(); });
 
   /* ---------- election district number labels (MCD-Ward-ED), shown where they do not overlap ---------- */
   var ED_LABEL_MAX = 2500;
@@ -251,7 +257,8 @@
       var o = overlays[k];
       if (!o.labels) return;
       o.labels.clearLayers();
-      if (!$(o.chk).checked || !o.feats) return;
+      if (!$(o.chk).checked || !o.feats) { map.removeLayer(o.labels); return; }
+      o.labels.addTo(map);
       o.feats.forEach(function (f) {
         var c = f.properties.p;
         if (!b.contains(c)) return;
@@ -266,6 +273,28 @@
           icon: L.divIcon({ className: "lbl lbl-" + k, html: wrap.innerHTML, iconSize: [0, 0] }) }).addTo(o.labels);
       });
     });
+    /* NTA (neighborhood) labels: shown at zoom >= NTA_LABEL_ZOOM, suppressed by district labels */
+    var ntaO = overlays.nta;
+    ntaO.labels.clearLayers();
+    var showNta = $("ntaChk").checked && ntaO.feats && map.getZoom() >= NTA_LABEL_ZOOM;
+    if (showNta) {
+      ntaO.feats.forEach(function (f) {
+        var c = f.properties.p;
+        if (!b.contains(c)) return;
+        var txt = f.properties.a;
+        var pt = map.latLngToContainerPoint(c), w = txt.length * 6 + GAP * 2;
+        var x0 = pt.x - w / 2, x1 = pt.x + w / 2, y0 = pt.y - H / 2, y1 = pt.y + H / 2;
+        if (!free(x0, y0, x1, y1)) return;
+        put(x0, y0, x1, y1);
+        var el = document.createElement("span"); el.textContent = txt;
+        var wrap = document.createElement("div"); wrap.appendChild(el);
+        L.marker(c, { interactive: false, keyboard: false, pane: "labelPane",
+          icon: L.divIcon({ className: "lbl lbl-nta", html: wrap.innerHTML, iconSize: [0, 0] }) }).addTo(ntaO.labels);
+      });
+      ntaO.labels.addTo(map);
+    } else {
+      map.removeLayer(ntaO.labels);
+    }
     edLabels.clearLayers();
     if (!state.year || !geoCache[state.year] || !$("edLblChk").checked) {
       map.removeLayer(edLabels); return;
@@ -447,6 +476,20 @@
     if (hover) legendDiv.querySelector(".nm").textContent = hover.name;   // textContent: no markup injection
   }
 
+  function bringOverlaysToFront() {
+    ["nta", "county", "assembly", "senate", "congress"].forEach(function (k) {
+      var o = overlays[k];
+      if (!o.lines || !map.hasLayer(o.lines)) return;
+      // layerGroups (county, assembly, senate, congress) don't have bringToFront;
+      // iterate their child layers instead
+      if (o.lines.eachLayer) {
+        o.lines.eachLayer(function (l) { if (l.bringToFront) l.bringToFront(); });
+      } else if (o.lines.bringToFront) {
+        o.lines.bringToFront();
+      }
+    });
+  }
+
   function onEach(feature, layer) {
     layer.on({
       mouseover: function (e) {
@@ -455,12 +498,14 @@
         hoverLayer = l;
         l.setStyle({ color: "#00c040", weight: 3, opacity: 1 });
         l.bringToFront();
+        bringOverlaysToFront();
         var k = feature.properties.k, row = currentVotes()[k];
         renderLegend({ name: edName(k), v: valueOf(row), row: row });
       },
       mouseout: function (e) {
         edLayer.resetStyle(e.target);
         hoverLayer = null;
+        bringOverlaysToFront();
         renderLegend(null);
       }
     });
@@ -530,7 +575,7 @@
     r.addEventListener("change", function () { state.mode = r.value; syncModeUI(); restyle(); });
   });
   $("countyChk").addEventListener("change", refreshOverlays);
-  $("ntaChk").addEventListener("change", refreshOverlays);
+  $("ntaChk").addEventListener("change", function () { refreshOverlays(); refreshEdLabels(); });
   ["assembly", "senate", "congress"].forEach(function (k) {
     $(k + "Chk").addEventListener("change", function () { refreshOverlays(); refreshEdLabels(); });
   });
@@ -560,10 +605,11 @@
       refreshOverlay(overlays.county);
     });
     fetchJson("data/neighborhoods.geojson").then(function (g) {
-      overlays.nta.lines = L.geoJSON(g, { pane: "ntaPane", interactive: false,
+      overlays.nta.lines = L.geoJSON(g, { pane: "ntaPane", renderer: ntaRenderer, interactive: false,
         style: { fill: false, color: "#808080", weight: 0.35, opacity: 0.85, dashArray: "2,2" } });
-      overlays.nta.labels = makeLabels(g.features, "lbl-nta", function (p) { return p.a; });
+      overlays.nta.feats = g.features;    // labels placed by refreshEdLabels (collision-aware)
       refreshOverlay(overlays.nta);
+      refreshEdLabels();
     });
     ["assembly", "senate", "congress"].forEach(function (k) {
       fetchJson("data/" + k + ".geojson").then(function (g) {
