@@ -1,0 +1,40 @@
+﻿race,RaceName,RaceAbbr
+1,President,Pre
+3,US Senate,USS
+6,Congress,Con
+9,Enrollment,Enr
+20,Mayor,May
+21,Governor,Gov
+22,Lt. Governor,LG
+28,State Senate,Sen
+30,Assembly,Asm
+31,Borough President,BPr
+32,Council,Cnc
+33,Comptroller,Cmp
+34,Public Advocate,Pad
+35,Judge,Jud
+36,State Committee M,SCM
+37,State Committee F,SCF
+38,District Leader M,DLM
+39,District Leader F,DLF
+40,District Attorney,DA
+41,Attorney General,AG
+42,Clerk,Cl
+43,Receiver of Taxes,RTx
+50,Supreme Court,SpC
+51,County Court/Civil Court County-wide,CCt
+52,Family Court,FC
+53,Surrogate Court,SrC
+54,District Court,DC
+55,City/Village Court,CVC
+56,Civil Court District,CCD
+57,Chief Judge,
+58,Criminal Court Judge,
+60,Supervisor,Spr
+61,Town Board,TBd
+62,Council at Large,CnL
+63,"President, Common Council",PCC
+64,Council at Large 2,CL2
+65,Council at Large 3,CL3
+66,"Council, Shorter term",CnS
+70,Trustee,Tru

@@ -1,0 +1,588 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NY Election Districts - Election Results Map</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+<style>
+  :root { --sidebar: 320px; --ink:#1b2a4a; --accent:#223a8f; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color:var(--ink); }
+  #app { display:flex; height:100vh; }
+  #sidebar { width:var(--sidebar); min-width:var(--sidebar); background:#f7f8fb; border-right:1px solid #dde2ee;
+    padding:18px; overflow-y:auto; display:flex; flex-direction:column; gap:14px; }
+  #map { flex:1; background:#dfe6f0; }
+  h1 { font-size:18px; margin:0 0 2px; line-height:1.25; }
+  .sub { font-size:12px; color:#5b678a; margin:0; }
+  .step { background:#fff; border:1px solid #e3e7f2; border-radius:10px; padding:12px; }
+  label.t { font-size:12px; font-weight:600; display:block; margin-bottom:5px; color:#39456b; }
+  select { width:100%; padding:9px 10px; font-size:14px; border:1px solid #c6cde0; border-radius:8px; background:#fff; }
+  .radio-row { display:flex; gap:8px; margin-top:10px; }
+  .radio-row label { flex:1; display:flex; align-items:center; justify-content:center; gap:6px; font-size:13px;
+    border:1px solid #c6cde0; border-radius:8px; padding:7px; cursor:pointer; background:#fff; }
+  .radio-row label.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .radio-row label.disabled { opacity:.45; cursor:not-allowed; }
+  .radio-row input { display:none; }
+  .check { display:flex; align-items:center; gap:8px; font-size:13px; margin-top:10px; cursor:pointer; }
+  #status { font-size:12px; color:#5b678a; line-height:1.5; }
+  .note { font-size:11px; color:#7a84a3; line-height:1.45; }
+  .credit { margin-top:auto; font-size:10.5px; color:#8a93b0; line-height:1.5; }
+  #loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    background:rgba(247,248,251,.85); font-size:15px; color:#39456b; z-index:9999; }
+  #loading.hide { display:none; }
+
+  /* legend (map control) */
+  .lbl { background:transparent; border:none; font-weight:700; pointer-events:none; }
+  .lbl span { position:absolute; left:0; top:0; transform:translate(-50%,-50%); white-space:nowrap; }
+  .lbl-county { color:#000; font-size:11px; text-transform:uppercase; letter-spacing:.3px;
+    text-shadow:0 0 3px #fff099,0 0 3px #fff099,0 0 4px #fff099; }
+  .lbl-ed { color:#111; font-size:10px; font-weight:600;
+    text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff; }
+  .lbl-assembly, .lbl-senate, .lbl-congress { font-size:12px; font-weight:800;
+    text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 4px #fff; }
+  .lbl-assembly { color:#c2185b; }
+  .lbl-senate { color:#00758f; }
+  .lbl-congress { color:#7a0000; font-size:14px; }
+  .swl { display:inline-block; width:22px; height:0; border-top:3px solid; vertical-align:middle; margin-right:2px; }
+  .lbl-nta { color:#5a2d00; font-size:10px; font-weight:600;
+    text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff; }
+  .legend { background:rgba(255,255,255,.96); border:1px solid #cfd6e6; border-radius:10px; padding:10px 12px;
+    box-shadow:0 2px 10px rgba(0,0,0,.18); min-width:230px; max-width:290px; font-size:12px; color:var(--ink); }
+  .legend .ttl { font-weight:700; font-size:13px; }
+  .legend .sub2 { color:#5b678a; margin-bottom:8px; }
+  .legend .row { display:flex; align-items:center; gap:8px; padding:2px 4px; border-radius:5px; border:1px solid transparent; }
+  .legend .row.on { border-color:#111; background:#f1f3fa; font-weight:700; }
+  .legend .sw { width:26px; height:14px; border:1px solid rgba(0,0,0,.25); flex:0 0 26px; }
+  .legend .hover { margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid #e3e7f2; min-height:58px; }
+  .legend .hover .nm { font-weight:700; }
+  .legend .hover .val { font-size:20px; font-weight:800; color:var(--accent); line-height:1.2; }
+  .legend .vt { width:100%; border-collapse:collapse; margin-top:4px; }
+  .legend .vt td { padding:1px 3px; }
+  .legend .vt td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .legend .vt td.p { text-align:right; color:#5b678a; width:48px; }
+  .legend .vt tr.sel { background:#e8edfb; font-weight:700; }
+  .legend .vt .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
+  .legend .hover .hint { color:#7a84a3; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="sidebar">
+    <div>
+      <h1>NY Election Districts</h1>
+      <p class="sub">General election results by election district, shaded by the field you choose.</p>
+    </div>
+
+    <div class="step">
+      <label class="t" for="yearSel">1. Election year</label>
+      <select id="yearSel"></select>
+    </div>
+
+    <div class="step">
+      <label class="t" for="raceSel">2. Race</label>
+      <select id="raceSel"></select>
+    </div>
+
+    <div class="step">
+      <label class="t" for="fieldSel">3. Field to shade</label>
+      <select id="fieldSel"></select>
+      <div class="radio-row" id="modeRow">
+        <label id="lblCount"><input type="radio" name="mode" value="count" />Votes</label>
+        <label class="active" id="lblPct"><input type="radio" name="mode" value="pct" checked />% of total</label>
+      </div>
+      <label class="check"><input type="checkbox" id="countyChk" checked /> Show counties (names when zoomed in)</label>
+      <label class="check"><input type="checkbox" id="edLblChk" checked /> Show district numbers (MCD-Ward-ED, where they fit)</label>
+      <label class="check"><input type="checkbox" id="ntaChk" /> Show NYC neighborhoods (names when zoomed in)</label>
+      <label class="check"><input type="checkbox" id="assemblyChk" /> <span class="swl" style="border-color:#c2185b"></span> Assembly districts (with numbers)</label>
+      <label class="check"><input type="checkbox" id="senateChk" /> <span class="swl" style="border-color:#00a8c6"></span> State Senate districts (with numbers)</label>
+      <label class="check"><input type="checkbox" id="congressChk" /> <span class="swl" style="border-color:#7a0000"></span> Congressional districts (with numbers)</label>
+    </div>
+
+    <div id="status"></div>
+    <div class="note">Where a race has several contests in the same district (e.g. multiple judgeships or council seats), the contests are added together. "Other" is the total minus the listed columns.</div>
+    <div class="credit">Map tiles &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.</div>
+  </div>
+  <div id="map"></div>
+</div>
+<div id="loading">Loading...</div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var FIELDS = [
+    { id: "total", label: "Total votes",        color: "#5b4b8a" },
+    { id: "dem",   label: "Democratic",         color: "#1f5fbf" },
+    { id: "rep",   label: "Republican",         color: "#c8312b" },
+    { id: "con",   label: "Conservative",       color: "#e07b00" },
+    { id: "rtl",   label: "Right to Life",      color: "#7b4a2a" },
+    { id: "lib",   label: "Libertarian",        color: "#c9a400" },
+    { id: "ind",   label: "Independent",        color: "#1f9a8a" },
+    { id: "oth",   label: "Other",              color: "#59636e" },
+    { id: "blank", label: "Blank",              color: "#9b4fa0" }
+  ];
+  var NCLASS = 7;
+  var NODATA = "#cfd3da";
+  var ZERO = "#f4f4f4";
+
+  var $ = function (id) { return document.getElementById(id); };
+  var yearSel = $("yearSel"), raceSel = $("raceSel"), fieldSel = $("fieldSel");
+  var meta, votesCache = {}, geoCache = {};
+  var state = { year: null, race: null, field: "dem", mode: "pct" };
+  var edLayer = null, countyLayer = null, legendDiv = null;
+  var cls = null;            // current classification {breaks, colors}
+  var hoverLayer = null;
+
+  /* ---------- map ---------- */
+  var map = L.map("map", { preferCanvas: true, zoomSnap: 0.25 });
+  map.fitBounds([[40.45, -79.8], [45.05, -71.8]]);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"
+  }).addTo(map);
+  map.createPane("edPane").style.zIndex = 450;
+  map.createPane("countyPane").style.zIndex = 460;
+  map.getPane("countyPane").style.pointerEvents = "none";
+  map.createPane("ntaPane").style.zIndex = 455;
+  map.getPane("ntaPane").style.pointerEvents = "none";
+  map.createPane("districtPane").style.zIndex = 458;
+  map.getPane("districtPane").style.pointerEvents = "none";
+  map.createPane("labelPane").style.zIndex = 470;
+  map.getPane("labelPane").style.pointerEvents = "none";
+  var edRenderer = L.canvas({ pane: "edPane", padding: 0.3 });
+
+  var COUNTY_LABEL_ZOOM = 8, NTA_LABEL_ZOOM = 12;
+  var overlays = {
+    county: { lines: null, labels: null, minZoom: COUNTY_LABEL_ZOOM, chk: "countyChk" },
+    nta:    { lines: null, labels: null, minZoom: NTA_LABEL_ZOOM,    chk: "ntaChk" },
+    assembly: { lines: null, labels: L.layerGroup(), feats: null, minZoom: 0, chk: "assemblyChk" },
+    senate:   { lines: null, labels: L.layerGroup(), feats: null, minZoom: 0, chk: "senateChk" },
+    congress: { lines: null, labels: L.layerGroup(), feats: null, minZoom: 0, chk: "congressChk" }
+  };
+  var DISTRICT_STYLE = {
+    assembly: { color: "#c2185b", weight: 1.2 },
+    senate:   { color: "#00a8c6", weight: 1.8 },
+    congress: { color: "#7a0000", weight: 2.5 }
+  };
+  function makeLabels(features, cls, textOf) {
+    var g = L.layerGroup();
+    features.forEach(function (f) {
+      var p = f.properties.p;
+      var el = document.createElement("span"); el.textContent = textOf(f.properties);
+      var wrap = document.createElement("div"); wrap.appendChild(el);
+      L.marker(p, { interactive: false, keyboard: false, pane: "labelPane",
+        icon: L.divIcon({ className: "lbl " + cls, html: wrap.innerHTML, iconSize: [0, 0] }) }).addTo(g);
+    });
+    return g;
+  }
+  function refreshOverlay(o) {
+    if (!o.lines) return;
+    var on = document.getElementById(o.chk).checked;
+    if (on) o.lines.addTo(map); else map.removeLayer(o.lines);
+    var showLbl = on && map.getZoom() >= o.minZoom;
+    if (showLbl) o.labels.addTo(map); else map.removeLayer(o.labels);
+  }
+  function refreshOverlays() { Object.keys(overlays).forEach(function (k) { refreshOverlay(overlays[k]); }); }
+  map.on("zoomend", refreshOverlays);
+
+  /* ---------- election district number labels (MCD-Ward-ED), shown where they do not overlap ---------- */
+  var ED_LABEL_MAX = 2500;
+  var edLabels = L.layerGroup();
+  function featureCentroid(f) {              // centroid + area of the largest outer ring, cached
+    if (f._c) return f._c;
+    var polys = f.geometry.coordinates, best = null, bestA = -1;
+    polys.forEach(function (poly) {
+      var r = poly[0], a = 0, cx = 0, cy = 0;
+      for (var i = 0; i < r.length - 1; i++) {
+        var cr = r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1];
+        a += cr; cx += (r[i][0] + r[i + 1][0]) * cr; cy += (r[i][1] + r[i + 1][1]) * cr;
+      }
+      if (Math.abs(a) > bestA) { bestA = Math.abs(a); best = a ? [cy / (3 * a), cx / (3 * a)] : [r[0][1], r[0][0]]; }
+    });
+    f._a = bestA;
+    return (f._c = best);
+  }
+  var wardCache = {};                        // year -> {county: true} for counties that use wards
+  function countiesWithWards(year) {
+    if (wardCache[year]) return wardCache[year];
+    var m = {};
+    geoCache[year].features.forEach(function (f) {
+      var p = f.properties.k.split("-");
+      if (p[2] !== "0") m[p[0]] = true;
+    });
+    return (wardCache[year] = m);
+  }
+  var edOrder = {};                          // year -> features sorted by area, largest first (label priority)
+  function labelOrder(year) {
+    if (!edOrder[year]) {
+      var fs = geoCache[year].features.slice();
+      fs.forEach(featureCentroid);
+      fs.sort(function (a, b) { return b._a - a._a; });
+      edOrder[year] = fs;
+    }
+    return edOrder[year];
+  }
+  /* Greedy, largest districts first: a label is drawn only if its box does not touch an
+     already placed label, so the set of labels adapts to the current zoom. */
+  var DIST_KEYS = ["congress", "senate", "assembly"];   // placement priority: congress first
+  function refreshEdLabels() {
+    var b = map.getBounds().pad(0.05);
+    var CELL = 40, H = 14, GAP = 3, grid = {};
+    function free(x0, y0, x1, y1) {
+      for (var cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++)
+        for (var cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++) {
+          var cell = grid[cx + "," + cy];
+          if (cell) for (var j = 0; j < cell.length; j++) {
+            var r = cell[j];
+            if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false;
+          }
+        }
+      return true;
+    }
+    function put(x0, y0, x1, y1) {
+      var r = [x0, y0, x1, y1];
+      for (var cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++)
+        for (var cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++)
+          (grid[cx + "," + cy] = grid[cx + "," + cy] || []).push(r);
+    }
+    /* legislative district numbers: a label is drawn only if it overlaps no other label */
+    DIST_KEYS.forEach(function (k) {
+      var o = overlays[k];
+      if (!o.labels) return;
+      o.labels.clearLayers();
+      if (!$(o.chk).checked || !o.feats) return;
+      o.feats.forEach(function (f) {
+        var c = f.properties.p;
+        if (!b.contains(c)) return;
+        var txt = f.properties.d, pt = map.latLngToContainerPoint(c);
+        var w = txt.length * 8 + GAP * 2, h = H + 2;
+        var x0 = pt.x - w / 2, x1 = pt.x + w / 2, y0 = pt.y - h / 2, y1 = pt.y + h / 2;
+        if (!free(x0, y0, x1, y1)) return;
+        put(x0, y0, x1, y1);
+        var el = document.createElement("span"); el.textContent = txt;
+        var wrap = document.createElement("div"); wrap.appendChild(el);
+        L.marker(c, { interactive: false, keyboard: false, pane: "labelPane",
+          icon: L.divIcon({ className: "lbl lbl-" + k, html: wrap.innerHTML, iconSize: [0, 0] }) }).addTo(o.labels);
+      });
+    });
+    edLabels.clearLayers();
+    if (!state.year || !geoCache[state.year] || !$("edLblChk").checked) {
+      map.removeLayer(edLabels); return;
+    }
+    var hasWard = countiesWithWards(state.year), feats = labelOrder(state.year), n = 0;
+    for (var i = 0; i < feats.length && n < ED_LABEL_MAX; i++) {
+      var f = feats[i], c = f._c;
+      if (!c || !b.contains(c)) continue;
+      var p = f.properties.k.split("-");
+      var txt = hasWard[p[0]] ? p[1] + "-" + p[2] + "-" + p[3] : p[1] + "-" + p[3];
+      var pt = map.latLngToContainerPoint(c), w = txt.length * 6 + GAP * 2;
+      var x0 = pt.x - w / 2, x1 = pt.x + w / 2, y0 = pt.y - H / 2, y1 = pt.y + H / 2;
+      if (!free(x0, y0, x1, y1)) continue;
+      put(x0, y0, x1, y1);
+      var el = document.createElement("span"); el.textContent = txt;
+      var wrap = document.createElement("div"); wrap.appendChild(el);
+      L.marker(c, { interactive: false, keyboard: false, pane: "labelPane",
+        icon: L.divIcon({ className: "lbl lbl-ed", html: wrap.innerHTML, iconSize: [0, 0] }) }).addTo(edLabels);
+      n++;
+    }
+    edLabels.addTo(map);
+  }  map.on("moveend", refreshEdLabels);
+
+  /* ---------- helpers ---------- */
+  function fetchJson(url) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error(url + " -> HTTP " + r.status);
+      return r.json();
+    });
+  }
+  function loading(on, msg) {
+    var el = $("loading"); el.classList.toggle("hide", !on); if (msg) el.textContent = msg;
+  }
+  function fmt(n, d) {
+    return n.toLocaleString("en-US", { maximumFractionDigits: d == null ? 0 : d, minimumFractionDigits: d || 0 });
+  }
+  function fieldInfo(id) { return FIELDS.filter(function (f) { return f.id === id; })[0]; }
+  function fieldIdx(id) { return FIELDS.map(function (f) { return f.id; }).indexOf(id); }
+
+  function mix(c1, c2, t) {
+    function p(h) { return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }); }
+    var a = p(c1), b = p(c2);
+    return "rgb(" + a.map(function (v, i) { return Math.round(v + (b[i] - v) * t); }).join(",") + ")";
+  }
+  function ramp(base) {
+    var out = [];
+    for (var i = 0; i < NCLASS; i++) out.push(mix("#f3f1f7", base, 0.12 + 0.88 * i / (NCLASS - 1)));
+    return out;
+  }
+
+  /* value for a key, in the current mode; returns null for no data */
+  function valueOf(row) {
+    if (!row) return null;
+    var v = row[fieldIdx(state.field)];
+    if (v == null) return null;
+    if (state.mode === "pct") {
+      var t = row[0];
+      return t > 0 ? v * 100 / t : null;
+    }
+    return v;
+  }
+  function currentVotes() {
+    var y = votesCache[state.year];
+    return y ? (y[String(state.race)] || {}) : {};
+  }
+
+  /* ---------- classification (quantiles of the positive values) ---------- */
+  function niceNum(v) {
+    if (state.mode === "pct") return Math.round(v * 10) / 10;
+    if (v < 20) return Math.round(v);
+    var p = Math.pow(10, Math.floor(Math.log10(v)) - 1);
+    return Math.round(v / p) * p;
+  }
+  function classify() {
+    var votes = currentVotes(), vals = [];
+    for (var k in votes) {
+      var v = valueOf(votes[k]);
+      if (v != null && v > 0) vals.push(v);
+    }
+    vals.sort(function (a, b) { return a - b; });
+    var breaks = [];   // upper bounds of classes 0..n-2 ; last class open ended
+    if (vals.length) {
+      for (var i = 1; i < NCLASS; i++) {
+        var b = niceNum(vals[Math.min(vals.length - 1, Math.floor(vals.length * i / NCLASS))]);
+        if (!breaks.length || b > breaks[breaks.length - 1]) breaks.push(b);
+      }
+    }
+    cls = { breaks: breaks, colors: ramp(fieldInfo(state.field).color), max: vals.length ? vals[vals.length - 1] : 0, n: vals.length };
+  }
+  function classIndex(v) {           // v > 0
+    var b = cls.breaks;
+    for (var i = 0; i < b.length; i++) if (v < b[i]) return i;
+    return b.length;
+  }
+  function colorFor(v) {
+    if (v == null) return NODATA;
+    if (v <= 0) return ZERO;
+    return cls.colors[Math.min(classIndex(v), cls.colors.length - 1)];
+  }
+
+  /* ---------- styling ---------- */
+  function styleFeature(f) {
+    var v = valueOf(currentVotes()[f.properties.k]);
+    return { stroke: true, color: "#000000", weight: 0.5, opacity: 0.85,
+             fillColor: colorFor(v), fillOpacity: v == null ? 0.35 : 0.78 };
+  }
+  function restyle() {
+    classify();
+    if (edLayer) edLayer.setStyle(styleFeature);
+    renderLegend(null);
+  }
+
+  /* ---------- names ---------- */
+  function edName(k) {
+    var p = k.split("-");
+    var cn = (meta.counties[p[0]] || ("County " + p[0]));
+    var s = cn + " - MCD " + p[1];
+    if (p[2] !== "0") s += ", Ward " + p[2];
+    return s + ", ED " + p[3];
+  }
+
+  /* ---------- legend ---------- */
+  var Legend = L.control({ position: "bottomright" });
+  Legend.onAdd = function () {
+    legendDiv = L.DomUtil.create("div", "legend");
+    L.DomEvent.disableClickPropagation(legendDiv);
+    L.DomEvent.disableScrollPropagation(legendDiv);
+    return legendDiv;
+  };
+  Legend.addTo(map);
+
+  function rangeLabel(i) {
+    var b = cls.breaks, pct = state.mode === "pct";
+    var f = function (v) { return fmt(v, pct ? 1 : 0) + (pct ? "%" : ""); };
+    if (!b.length) return "-";
+    if (i === 0) return "< " + f(b[0]);
+    if (i >= b.length) return f(b[b.length - 1]) + " or more";
+    return f(b[i - 1]) + " to < " + f(b[i]);
+  }
+
+  function renderLegend(hover) {
+    if (!legendDiv || !cls) return;
+    var fi = fieldInfo(state.field), pct = state.mode === "pct";
+    var raceName = (meta.years[state.year].races.filter(function (r) { return r.race === state.race; })[0] || {}).name || "";
+    var html = '<div class="ttl">' + fi.label + (pct ? " (% of total)" : " (votes)") + '</div>' +
+               '<div class="sub2">' + raceName + ", " + state.year + '</div>';
+    var hv = hover ? hover.v : undefined;
+    var on = -1;
+    if (hv != null && hv > 0) on = Math.min(classIndex(hv), cls.colors.length - 1);
+    var nUsed = Math.max(cls.breaks.length + 1, 1);
+    for (var i = nUsed - 1; i >= 0; i--) {
+      html += '<div class="row' + (on === i ? " on" : "") + '"><span class="sw" style="background:' + cls.colors[i] + '"></span>' +
+              '<span>' + rangeLabel(i) + '</span></div>';
+    }
+    html += '<div class="row' + (hv === 0 ? " on" : "") + '"><span class="sw" style="background:' + ZERO + '"></span><span>0</span></div>';
+    html += '<div class="row' + (hover && hv == null ? " on" : "") + '"><span class="sw" style="background:' + NODATA + '"></span><span>No data</span></div>';
+    var top = '<div class="hover">';
+    if (hover) {
+      top += '<div class="nm"></div>';
+      if (!hover.row) {
+        top += '<div class="val">No data</div>';
+      } else {
+        var tot = hover.row[0];
+        top += '<table class="vt">';
+        FIELDS.forEach(function (f, i) {
+          var n = hover.row[i];
+          var p = (i > 0 && n != null && tot > 0) ? fmt(n * 100 / tot, 1) + "%" : "";
+          top += '<tr class="' + (f.id === state.field ? "sel" : "") + '"><td>' +
+                  '<span class="dot" style="background:' + f.color + '"></span>' + f.label + '</td>' +
+                  '<td class="n">' + (n == null ? "-" : fmt(n)) + '</td><td class="p">' + p + '</td></tr>';
+        });
+        top += '</table>';
+      }
+    } else {
+      top += '<div class="hint">Hover over an election district to see its value.</div>';
+    }
+    top += '</div>';
+    legendDiv.innerHTML = top + html;
+    if (hover) legendDiv.querySelector(".nm").textContent = hover.name;   // textContent: no markup injection
+  }
+
+  function onEach(feature, layer) {
+    layer.on({
+      mouseover: function (e) {
+        var l = e.target;
+        if (hoverLayer && hoverLayer !== l) edLayer.resetStyle(hoverLayer);
+        hoverLayer = l;
+        l.setStyle({ color: "#00c040", weight: 3, opacity: 1 });
+        l.bringToFront();
+        var k = feature.properties.k, row = currentVotes()[k];
+        renderLegend({ name: edName(k), v: valueOf(row), row: row });
+      },
+      mouseout: function (e) {
+        edLayer.resetStyle(e.target);
+        hoverLayer = null;
+        renderLegend(null);
+      }
+    });
+  }
+
+  /* ---------- data loading ---------- */
+  function loadYear(year) {
+    var yy = meta.years[year].yy;
+    var tasks = [];
+    if (!votesCache[year]) tasks.push(fetchJson("data/votes" + yy + ".json").then(function (d) { votesCache[year] = d; }));
+    if (!geoCache[year]) tasks.push(fetchJson("data/ed" + yy + ".geojson").then(function (d) { geoCache[year] = d; }));
+    return Promise.all(tasks);
+  }
+
+  function showYear(year) {
+    loading(true, "Loading " + year + " election districts...");
+    return loadYear(year).then(function () {
+      state.year = year;
+      populateRaces();
+      if (edLayer) { map.removeLayer(edLayer); edLayer = null; hoverLayer = null; }
+      classify();
+      edLayer = L.geoJSON(geoCache[year], { style: styleFeature, onEachFeature: onEach, renderer: edRenderer, pane: "edPane" }).addTo(map);
+      renderLegend(null);
+      updateStatus();
+      refreshEdLabels();
+      loading(false);
+    }).catch(function (err) {
+      loading(true, "Could not load data: " + err.message + ". Run start-server.ps1 and open http://localhost:8000/");
+    });
+  }
+
+  function populateRaces() {
+    var races = meta.years[state.year].races;
+    var keep = state.race;
+    raceSel.innerHTML = "";
+    races.forEach(function (r) {
+      var o = document.createElement("option");
+      o.value = r.race; o.textContent = r.name + " (" + fmt(r.eds) + " EDs)";
+      raceSel.appendChild(o);
+    });
+    var has = races.some(function (r) { return r.race === keep; });
+    var pref = races.filter(function (r) { return r.name === "President"; })[0] || races[0];
+    state.race = has ? keep : pref.race;
+    raceSel.value = state.race;
+  }
+
+  function updateStatus() {
+    var votes = currentVotes(), n = Object.keys(votes).length;
+    $("status").textContent = fmt(n) + " election districts have results for this race in " + state.year + ".";
+  }
+
+  /* ---------- UI wiring ---------- */
+  function syncModeUI() {
+    var isTotal = state.field === "total";
+    if (isTotal) state.mode = "count";
+    document.querySelector('input[name="mode"][value="' + state.mode + '"]').checked = true;
+    $("lblCount").classList.toggle("active", state.mode === "count");
+    $("lblPct").classList.toggle("active", state.mode === "pct");
+    $("lblPct").classList.toggle("disabled", isTotal);
+    document.querySelector('input[name="mode"][value="pct"]').disabled = isTotal;
+  }
+
+  yearSel.addEventListener("change", function () { showYear(yearSel.value); });
+  raceSel.addEventListener("change", function () { state.race = parseInt(raceSel.value, 10); restyle(); updateStatus(); });
+  fieldSel.addEventListener("change", function () { state.field = fieldSel.value; syncModeUI(); restyle(); });
+  Array.prototype.forEach.call(document.querySelectorAll('input[name="mode"]'), function (r) {
+    r.addEventListener("change", function () { state.mode = r.value; syncModeUI(); restyle(); });
+  });
+  $("countyChk").addEventListener("change", refreshOverlays);
+  $("ntaChk").addEventListener("change", refreshOverlays);
+  ["assembly", "senate", "congress"].forEach(function (k) {
+    $(k + "Chk").addEventListener("change", function () { refreshOverlays(); refreshEdLabels(); });
+  });
+  $("edLblChk").addEventListener("change", refreshEdLabels);
+
+  /* ---------- start ---------- */
+  fetchJson("data/meta.json").then(function (m) {
+    meta = m;
+    Object.keys(m.years).sort().forEach(function (y) {
+      var o = document.createElement("option"); o.value = y; o.textContent = y; yearSel.appendChild(o);
+    });
+    FIELDS.forEach(function (f) {
+      var o = document.createElement("option"); o.value = f.id; o.textContent = f.label; fieldSel.appendChild(o);
+    });
+    var years = Object.keys(m.years).sort();
+    var first = years.indexOf("2024") >= 0 ? "2024" : years[years.length - 1];
+    yearSel.value = first;
+    fieldSel.value = state.field;
+    syncModeUI();
+    fetchJson("data/county.geojson").then(function (g) {
+      overlays.county.lines = L.layerGroup([
+        L.geoJSON(g, { pane: "countyPane", interactive: false,      // thin dark casing so yellow stays visible
+          style: { fill: false, color: "#000", weight: 4, opacity: 0.35 } }),
+        L.geoJSON(g, { pane: "countyPane", interactive: false,
+          style: { fill: false, color: "#ffe000", weight: 2.2, opacity: 1 } })]);
+      overlays.county.labels = makeLabels(g.features, "lbl-county", function (p) { return p.name; });
+      refreshOverlay(overlays.county);
+    });
+    fetchJson("data/neighborhoods.geojson").then(function (g) {
+      overlays.nta.lines = L.geoJSON(g, { pane: "ntaPane", interactive: false,
+        style: { fill: false, color: "#808080", weight: 0.35, opacity: 0.85, dashArray: "2,2" } });
+      overlays.nta.labels = makeLabels(g.features, "lbl-nta", function (p) { return p.a; });
+      refreshOverlay(overlays.nta);
+    });
+    ["assembly", "senate", "congress"].forEach(function (k) {
+      fetchJson("data/" + k + ".geojson").then(function (g) {
+        var st = DISTRICT_STYLE[k];
+        overlays[k].lines = L.layerGroup([                    // white halo under the colored line
+          L.geoJSON(g, { pane: "districtPane", interactive: false,
+            style: { fill: false, color: "#fff", weight: st.weight + 2.5, opacity: 0.9 } }),
+          L.geoJSON(g, { pane: "districtPane", interactive: false,
+            style: { fill: false, color: st.color, weight: st.weight, opacity: 1, dashArray: st.dashArray } })]);
+        overlays[k].feats = g.features;       // labels are placed by refreshEdLabels (no overlaps)
+        refreshOverlay(overlays[k]);
+        refreshEdLabels();
+      });
+    });
+    return showYear(first);
+  }).catch(function (err) {
+    loading(true, "Could not load data: " + err.message + ". Run start-server.ps1 and open http://localhost:8000/");
+  });
+})();
+</script>
+</body>
+</html>
