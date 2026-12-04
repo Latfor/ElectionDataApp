@@ -20,7 +20,7 @@ import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "data")
-YEARS = [20, 21, 22, 23, 24, 25]
+YEARS = [20, 21, 22, 23, 24, 25, 26]
 FIELDS = ["total", "dem", "rep", "con", "rtl", "lib", "ind", "oth", "blank"]
 SIMPLIFY_M = 3.0      # Douglas-Peucker tolerance in metres (UTM space)
 DECIMALS = 5          # ~1 m
@@ -339,7 +339,7 @@ def main():
         return
     os.makedirs(OUT, exist_ok=True)
     print("Reading CSV ...")
-    df = pd.read_csv(os.path.join(HERE, "elecdata20-25.csv"), dtype={"county": str})
+    df = pd.read_csv(os.path.join(HERE, "elecdata20-26.csv"), dtype={"county": str})
     codes = pd.read_csv(os.path.join(HERE, "Race_codes.csv"))
     names = {int(r.race): r.RaceName for r in codes.itertuples()}
 
