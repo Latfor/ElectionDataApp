@@ -4,7 +4,7 @@ Build the web-app data files from the shapefiles + election CSV.
 Outputs (in ./data):
   ed{yy}.geojson     election-district polygons for each year (WGS84, simplified)
   county.geojson     county outlines (WGS84)
-  votes{yy}.json     {race: {edKey: [total,dem,rep,con,rtl,lib,ind,oth,blank]}}
+  votes{yy}.json     {race: {edKey: [total,dem,rep,con,ind,wf,oth,blank]}}
   meta.json          years, races per year, county names, field list
 
 Only needs numpy + pandas. Run:  python build_data.py
@@ -21,7 +21,7 @@ import pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "data")
 YEARS = [20, 21, 22, 23, 24, 25, 26]
-FIELDS = ["total", "dem", "rep", "con", "rtl", "lib", "ind", "oth", "blank"]
+FIELDS = ["total", "dem", "rep", "con", "ind", "wf", "oth", "blank"]
 SIMPLIFY_M = 3.0      # Douglas-Peucker tolerance in metres (UTM space)
 DECIMALS = 5          # ~1 m
 
@@ -347,9 +347,9 @@ def main():
     for f in FIELDS:
         df[f] = pd.to_numeric(df[f], errors="coerce")
     has_data = df["dem"].notna()
-    for f in ["rtl", "lib", "ind"]:
+    for f in ["ind", "wf"]:
         df.loc[has_data, f] = df.loc[has_data, f].fillna(0)
-    named = df[["dem", "rep", "con", "rtl", "lib", "ind", "blank"]].sum(axis=1)
+    named = df[["dem", "rep", "con", "ind", "wf", "blank"]].sum(axis=1)
     derived = (df["total"] - named).clip(lower=0)
     df["oth"] = df["oth"].fillna(derived.where(has_data))
 
