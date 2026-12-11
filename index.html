@@ -53,6 +53,7 @@
   .legend .sub2 { color:#5b678a; margin-bottom:8px; }
   .legend .row { display:flex; align-items:center; gap:8px; padding:2px 4px; border-radius:5px; border:1px solid transparent; }
   .legend .row.on { border-color:#111; background:#f1f3fa; font-weight:700; }
+  .legend .row input { margin:0; flex:0 0 auto; }
   .legend .sw { width:26px; height:14px; border:1px solid rgba(0,0,0,.25); flex:0 0 26px; }
   .legend .hover { margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid #e3e7f2; min-height:58px; }
   .legend .hover .nm { font-weight:700; }
@@ -80,7 +81,7 @@
     </div>
 
     <div class="step">
-      <label class="t" for="raceSel">2. Race</label>
+      <label class="t" for="raceSel">2. Office</label>
       <select id="raceSel"></select>
     </div>
 
@@ -132,6 +133,7 @@
   var meta, votesCache = {}, geoCache = {};
   var state = { year: null, race: null, field: "dem", mode: "pct" };
   var edLayer = null, countyLayer = null, legendDiv = null;
+  var hiddenCls = {};        // class indices unchecked in the legend (reset on every classify)
   var cls = null;            // current classification {breaks, colors}
   var hoverLayer = null;
 
@@ -382,6 +384,7 @@
         if (!breaks.length || b > breaks[breaks.length - 1]) breaks.push(b);
       }
     }
+    hiddenCls = {};
     cls = { breaks: breaks, colors: ramp(fieldInfo(state.field).color), max: vals.length ? vals[vals.length - 1] : 0, n: vals.length };
   }
   function classIndex(v) {           // v > 0
@@ -398,8 +401,14 @@
   /* ---------- styling ---------- */
   function styleFeature(f) {
     var v = valueOf(currentVotes()[f.properties.k]);
-    return { stroke: true, color: "#000000", weight: 0.5, opacity: 0.85,
+    if (v != null && v > 0 && hiddenCls[Math.min(classIndex(v), cls.colors.length - 1)])
+      return { stroke: false, fill: false };   // class unchecked in legend: not drawn
+    return { fill: true, stroke: true, color: "#000000", weight: 0.5, opacity: 0.85,
              fillColor: colorFor(v), fillOpacity: v == null ? 0.35 : 0.78 };
+  }
+  function isHidden(f) {
+    var v = valueOf(currentVotes()[f.properties.k]);
+    return v != null && v > 0 && !!hiddenCls[Math.min(classIndex(v), cls.colors.length - 1)];
   }
   function restyle() {
     classify();
@@ -446,7 +455,7 @@
     if (hv != null && hv > 0) on = Math.min(classIndex(hv), cls.colors.length - 1);
     var nUsed = Math.max(cls.breaks.length + 1, 1);
     for (var i = nUsed - 1; i >= 0; i--) {
-      html += '<div class="row' + (on === i ? " on" : "") + '"><span class="sw" style="background:' + cls.colors[i] + '"></span>' +
+      html += '<div class="row' + (on === i ? " on" : "") + '"><input type="checkbox" data-cls="' + i + '"' + (hiddenCls[i] ? "" : " checked") + '><span class="sw" style="background:' + cls.colors[i] + '"></span>' +
               '<span>' + rangeLabel(i) + '</span></div>';
     }
     html += '<div class="row' + (hv === 0 ? " on" : "") + '"><span class="sw" style="background:' + ZERO + '"></span><span>0</span></div>';
@@ -473,6 +482,12 @@
     }
     top += '</div>';
     legendDiv.innerHTML = top + html;
+    var cbs = legendDiv.querySelectorAll("input[data-cls]");
+    for (var c = 0; c < cbs.length; c++) cbs[c].addEventListener("change", function (e) {
+      var i = parseInt(e.target.getAttribute("data-cls"), 10);
+      if (e.target.checked) delete hiddenCls[i]; else hiddenCls[i] = true;
+      if (edLayer) edLayer.setStyle(styleFeature);
+    });
     if (hover) legendDiv.querySelector(".nm").textContent = hover.name;   // textContent: no markup injection
   }
 
@@ -493,6 +508,7 @@
   function onEach(feature, layer) {
     layer.on({
       mouseover: function (e) {
+        if (isHidden(feature)) return;   // unchecked class: ignore hover
         var l = e.target;
         if (hoverLayer && hoverLayer !== l) edLayer.resetStyle(hoverLayer);
         hoverLayer = l;

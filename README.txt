@@ -26,10 +26,16 @@ create view electiondata as select yr,party,race,c.county,c.cnty_name,cm.mcd,cm.
 
 \copy (select * from electiondata) TO 'X:/Marisa/ElectionDataApp/elecdata20-26.csv'  WITH (FORMAT CSV, HEADER);
 
+drop view electiondata_cnty;
+create view electiondata_cnty as select yr,party,race,c.county,c.cnty_name,sum(total) total,sum(dem) dem,sum(rep) rep,sum(con) con,sum(rtl) rtl,sum(lib) lib,sum(ind) ind,sum((coalesce(fre,0)+coalesce(wf,0)+coalesce(gre,0)+coalesce(wep,0)+coalesce(scc,0)+coalesce(ref,0)+coalesce(lbt,0)+coalesce(sam,0)+coalesce(oth,0))) oth,sum(blank) blank from vote.cmvotes cm,geography.counties c where yr in('20','21','22','23','24','25','26') and cm.county=c.county and party='G' and race<>9 and race <> 10 and race < 71 group by yr,party,race,c.county,c.cnty_name;
+
+\copy (select * from electiondata_cnty) TO 'X:/Marisa/ElectionDataApp/electiondata_cnty20-26.csv'  WITH (FORMAT CSV, HEADER);
+
+
 
 Provide Kiro with:
 -------------------
-elecdata20-25.csv
+elecdata20-26.csv
 Race_codes.csv
 
 And the following prompt:
@@ -65,3 +71,78 @@ Leaflet-based web mapping interface for fast, interactive visualization
 Geographic exploration and analysis of voting patterns across districts and precincts
 
 This application serves as a comprehensive election analysis and mapping platform for researchers, policymakers, campaigns, journalists, and the public.
+
+-------------------------------------------------------------------------
+to add enrollment and turnout
+-----------------------------
+drop view electiondata;
+create view electiondata as select yr,party,race,c.county,c.cnty_name,cm.mcd,cm.ward,cm.ed,total,dem,rep,con,rtl,lib,(coalesce(ind,0)+coalesce(fre,0)+coalesce(wf,0)+coalesce(gre,0)+coalesce(wep,0)+coalesce(scc,0)+coalesce(ref,0)+coalesce(lbt,0)+coalesce(sam,0)+coalesce(oth,0)) oth,blank from vote.cmvotes cm,geography.counties c where yr in('20','21','22','23','24','25','26') and cm.county=c.county and (party='G' or party='E') and race<>9 and race < 71;
+
+select yr,party, race, count(*) as row_count
+from electiondata
+group by yr,party, race
+order by yr,race, party;
+
+drop view electiondata_cnty;
+create view electiondata_cnty as select yr,party,race,c.county,c.cnty_name,sum(total) total,sum(dem) dem,sum(rep) rep,sum(con) con,sum(rtl) rtl,sum(lib) lib,sum((coalesce(ind,0)+coalesce(fre,0)+coalesce(wf,0)+coalesce(gre,0)+coalesce(wep,0)+coalesce(scc,0)+coalesce(ref,0)+coalesce(lbt,0)+coalesce(sam,0)+coalesce(oth,0))) oth,sum(blank) blank from vote.cmvotes cm,geography.counties c where  yr in('20','21','22','23','24','25','26') and cm.county=c.county and (party='G' or party='E') and race<>9 and race < 71 group by yr,party,race,c.county,c.cnty_name;
+
+\copy (select * from electiondata_cnty) TO 'X:/Marisa/ElectionDataApp/electiondata_cnty20-26.csv'  WITH (FORMAT CSV, HEADER);
+-----------------------------------------------------------------------------------------------
+turnout:
+-------
+drop view enrolm;
+create view enrolm as select  yr,party,race,c.county,c.cnty_name,cm.mcd,cm.ward,cm.ed,total,dem,rep,con,rtl,(coalesce(ind,0)+coalesce(fre,0)+coalesce(wf,0)+coalesce(gre,0)+coalesce(wep,0)+coalesce(scc,0)+coalesce(ref,0)+coalesce(lbt,0)+coalesce(sam,0)+coalesce(oth,0)) oth,blank from vote.cmvotes cm,geography.counties c where yr in('20','21','22','23','24','25','26') and cm.county=c.county and party='E' and race=10 and race < 71;
+
+drop view enrolm_cnty;
+create view enrolm_cnty as select  yr,party,race,c.county,c.cnty_name,sum(total) total,sum(dem) dem,sum(rep) rep,sum(con) con,sum(rtl) rtl,
+sum((coalesce(ind,0)+coalesce(fre,0)+coalesce(wf,0)+coalesce(gre,0)+coalesce(wep,0)+coalesce(scc,0)+coalesce(ref,0)+coalesce(lbt,0)+coalesce(sam,0)+coalesce(oth,0))) oth,sum(blank) blank from vote.cmvotes cm,geography.counties c where yr in('20','21','22','23','24','25','26') and cm.county=c.county and party='E' and race=10 and race < 71 group by yr,party,race,c.county,c.cnty_name;
+
+I need to create a new "race"=99 for tunout. I will divide all the elections (except E) by the turnout table to create a turnout table:
+
+drop view turnout;
+
+create view turnout as
+select el.yr, el.race, el.county, el.cnty_name, el.mcd, el.ward, el.ed,
+       el.total::numeric / nullif(en.total, 0) as total_turnout
+from electiondata el
+join enrolm en
+  on  el.yr = en.yr
+  and el.county = en.county
+  and el.cnty_name = en.cnty_name
+  and el.mcd = en.mcd
+  and el.ward = en.ward
+  and el.ed = en.ed
+where el.party = 'G';
+
+\copy (select * from turnout) TO 'X:/Marisa/ElectionDataApp/turnout.csv'  WITH (FORMAT CSV, HEADER);
+
+create view turnout_cnty as
+select el.yr,
+       'T'::char(1) as party,
+       99           as race,
+       el.county, el.cnty_name,
+       round(100.0 * el.total / nullif(en.total, 0))::int as total,
+       null::int as dem, null::int as rep, null::int as con,
+       null::int as rtl, null::int as lib, null::int as oth, null::int as blank
+from electiondata_cnty el
+join electiondata_cnty en
+  on  en.party = 'E' and en.race = 10
+  and en.yr = el.yr and en.county = el.county
+where el.party = 'G' and el.race <> 10;
+
+\copy (select * from turnout_cnty) TO 'X:/Marisa/ElectionDataApp/turnout.csv'  WITH (FORMAT CSV, HEADER);
+
+open X:\Marisa\ElectionDataApp\.agents\tasks\turnout-notes.md
+
+
+select yr,party, race, count(*) as row_count
+from turnout
+group by yr,party, race
+order by yr,race, party;
+
+\copy (select * from electiondata) TO 'X:/Marisa/ElectionDataApp/elecdata20-26.csv'  WITH (FORMAT CSV, HEADER);
+
+drop view electiondata_cnty;
+create view electiondata_cnty as select yr,party,race,c.county,c.cnty_name,sum(total) total,sum(dem) dem,sum(rep) rep,sum(con) con,sum(rtl) rtl,sum(lib) lib,sum(ind) ind,sum((coalesce(fre,0)+coalesce(wf,0)+coalesce(gre,0)+coalesce(wep,0)+coalesce(scc,0)+coalesce(ref,0)+coalesce(lbt,0)+coalesce(sam,0)+coalesce(oth,0))) oth,sum(blank) blank from vote.cmvotes cm,geography.counties c where yr in('20','21','22','23','24','25','26') and cm.county=c.county and party='G' and race<>9 and race <> 10 and race < 71 group by yr,party,race,c.county,c.cnty_name;
+
+\copy (select * from electiondata_cnty) TO 'X:/Marisa/ElectionDataApp/electiondata_cnty20-26.csv'  WITH (FORMAT CSV, HEADER);
