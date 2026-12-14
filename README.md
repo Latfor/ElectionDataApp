@@ -1,11 +1,11 @@
 # NY Election Districts — Interactive Results Map
 
-An interactive, precinct-level election results viewer for New York State covering general elections from 2020 through 2025. Users pick an election year, a race, and a field to shade (total votes, Democratic, Republican, Conservative, etc.), and the map colors each election district accordingly. Hovering over a district shows the full vote breakdown in the legend.
+An interactive, precinct-level election results viewer for New York State covering general elections from 2020 through 2026. Users pick an election year, a race, and a field to shade (total votes, Democratic, Republican, Conservative, etc.), and the map colors each election district accordingly. Hovering over a district shows the full vote breakdown in the legend.
 
 ## Features
 
-- **Precinct-level choropleth map** — shaded by any vote field (total, dem, rep, con, rtl, lib, ind, oth, blank)
-- **Year selector** — 2020–2025 general elections
+- **Precinct-level choropleth map** — shaded by any vote field (total, dem, rep, con, wf, oth, blank)
+- **Year selector** — 2020–2026 general elections
 - **Race selector** — all races on the ballot for the chosen year
 - **Overlay layers** — Assembly, State Senate, Congressional districts, NYC neighborhoods, and county boundaries
 - **Hover tooltip** — shows the district's full vote table with percentages
@@ -28,7 +28,7 @@ ElectionDataApp/
 │   ├── votes{yy}.json      # Vote tallies per race and election district
 │   └── meta.json           # Years, races, county names, field list
 ├── vendor/leaflet/         # Bundled Leaflet library (offline-capable)
-├── elecdata20-25.csv       # Election results source data
+├── elecdata20-26.csv       # Election results source data
 ├── Race_codes.csv          # Race ID → race name lookup
 ├── ed{yy}.shp / .dbf / …  # Election district shapefiles (2020–2025)
 ├── cb_2024_36_sldl_500k.*  # Census Assembly district boundaries
