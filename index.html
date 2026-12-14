@@ -65,6 +65,9 @@
   .legend .vt tr.sel { background:#e8edfb; font-weight:700; }
   .legend .vt .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
   .legend .hover .hint { color:#7a84a3; }
+  #downloadStep .radio-row label { cursor: pointer; }
+  #downloadStep .radio-row label:hover { background: #e8edfb; border-color: var(--accent); }
+  #downloadStep button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
 </head>
 <body>
@@ -101,6 +104,21 @@
     </div>
 
     <div id="status"></div>
+    <div class="step" id="downloadStep">
+      <label class="t">Download displayed data</label>
+      <div class="radio-row">
+        <label id="lblDlCsv" style="cursor:pointer;">
+          <button id="btnDlCsv" style="all:unset;width:100%;text-align:center;cursor:pointer;">
+            ⬇ CSV
+          </button>
+        </label>
+        <label id="lblDlXlsx" style="cursor:pointer;">
+          <button id="btnDlXlsx" style="all:unset;width:100%;text-align:center;cursor:pointer;">
+            ⬇ Excel
+          </button>
+        </label>
+      </div>
+    </div>
     <div class="note">Where a race has several contests in the same district (e.g. multiple judgeships or council seats), the contests are added together. "Other" is the total minus the listed columns.</div>
     <div class="credit">Map tiles &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.</div>
   </div>
@@ -108,6 +126,7 @@
 </div>
 <div id="loading">Loading...</div>
 
+<script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/leaflet/leaflet.js"></script>
 <script>
 (function () {
@@ -334,6 +353,113 @@
   }
   function fieldInfo(id) { return FIELDS.filter(function (f) { return f.id === id; })[0]; }
   function fieldIdx(id) { return FIELDS.map(function (f) { return f.id; }).indexOf(id); }
+
+  /**
+   * Returns an array of plain objects for every ED row that is currently
+   * visible (not hidden by an unchecked legend class).
+   * Each object has human-readable keys ready for export.
+   */
+  function getFilteredRows() {
+    if (!cls) return [];
+    var votes = currentVotes();
+    var rows = [];
+    for (var k in votes) {
+      var row = votes[k];
+      var v = valueOf(row);
+      // Exclude rows whose class is unchecked in the legend.
+      // Rows with v == null (no data) or v === 0 have no class and are always included.
+      if (v != null && v > 0) {
+        var ci = Math.min(classIndex(v), cls.colors.length - 1);
+        if (hiddenCls[ci]) continue;   // this class is hidden — skip
+      }
+      var p = k.split("-");
+      var countyName = (meta.counties[p[0]] || ("County " + p[0]));
+      var hasWard = countiesWithWards(state.year)[p[0]];
+      rows.push({
+        ed_key:    k,
+        county:    countyName,
+        mcd:       p[1],
+        ward:      hasWard ? p[2] : "",
+        ed:        p[3],
+        total:     row[0],
+        dem:       row[1],
+        rep:       row[2],
+        con:       row[3],
+        ind:       row[4],
+        wf:        row[5],
+        oth:       row[6],
+        blank:     row[7]
+      });
+    }
+    return rows;
+  }
+
+  function downloadCSV() {
+    var rows = getFilteredRows();
+    if (!rows.length) { alert("No data to download."); return; }
+    var HEADERS = ["ED Key","County","MCD","Ward","ED","Total","Democratic",
+                   "Republican","Conservative","Independent","Working Families","Other","Blank"];
+    var KEYS    = ["ed_key","county","mcd","ward","ed","total","dem","rep",
+                   "con","ind","wf","oth","blank"];
+    function esc(v) {
+      var s = (v == null ? "" : String(v));
+      return /[,"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+    var lines = [HEADERS.map(esc).join(",")];
+    rows.forEach(function (r) { lines.push(KEYS.map(function (k) { return esc(r[k]); }).join(",")); });
+    var blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    var url  = URL.createObjectURL(blob);
+    var a    = document.createElement("a");
+    var raceName = "";
+    if (meta && meta.years[state.year]) {
+      var raceObj = meta.years[state.year].races.filter(function(r){ return r.race === state.race; })[0];
+      if (raceObj) raceName = "_" + raceObj.name.replace(/[^a-zA-Z0-9]+/g, "_");
+    }
+    a.href     = url;
+    a.download = "election_data_" + state.year + raceName + ".csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+  }
+
+  function downloadExcel() {
+    var rows = getFilteredRows();
+    if (!rows.length) { alert("No data to download."); return; }
+    var HEADERS = ["ED Key","County","MCD","Ward","ED","Total","Democratic",
+                   "Republican","Conservative","Independent","Working Families","Other","Blank"];
+    var KEYS    = ["ed_key","county","mcd","ward","ed","total","dem","rep",
+                   "con","ind","wf","oth","blank"];
+    // Build array-of-arrays: header row first, then data rows
+    var aoa = [HEADERS];
+    rows.forEach(function (r) {
+      aoa.push(KEYS.map(function (k) {
+        var v = r[k];
+        // Keep numeric columns as numbers so Excel can sum/chart them
+        if (k === "ed_key" || k === "county" || k === "mcd" || k === "ward" || k === "ed") {
+          return v == null ? "" : String(v);
+        }
+        return v == null ? "" : v;
+      }));
+    });
+    var ws = XLSX.utils.aoa_to_sheet(aoa);
+    // Apply Excel auto-filter to the header row for sortable/filterable columns
+    if (!ws["!ref"]) ws["!ref"] = XLSX.utils.encode_range({ s: { r:0, c:0 }, e: { r:rows.length, c:HEADERS.length-1 } });
+    ws["!autofilter"] = { ref: ws["!ref"] };
+    // Set column widths to sensible defaults
+    ws["!cols"] = [
+      {wch:18},{wch:16},{wch:7},{wch:7},{wch:7},
+      {wch:10},{wch:14},{wch:14},{wch:14},{wch:14},{wch:18},{wch:10},{wch:10}
+    ];
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Election Data");
+    var raceName = "";
+    if (meta && meta.years[state.year]) {
+      var raceObj = meta.years[state.year].races.filter(function(r){ return r.race === state.race; })[0];
+      if (raceObj) raceName = "_" + raceObj.name.replace(/[^a-zA-Z0-9]+/g, "_");
+    }
+    XLSX.writeFile(wb, "election_data_" + state.year + raceName + ".xlsx");
+  }
 
   function mix(c1, c2, t) {
     function p(h) { return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }); }
@@ -595,6 +721,8 @@
     $(k + "Chk").addEventListener("change", function () { refreshOverlays(); refreshEdLabels(); });
   });
   $("edLblChk").addEventListener("change", refreshEdLabels);
+  $("btnDlCsv").addEventListener("click",  downloadCSV);
+  $("btnDlXlsx").addEventListener("click", downloadExcel);
 
   /* ---------- start ---------- */
   fetchJson("data/meta.json").then(function (m) {
