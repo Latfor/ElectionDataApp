@@ -362,12 +362,16 @@
     if (!cls) return [];
     var votes = currentVotes();
     var rows = [];
+    var anyHidden = Object.keys(hiddenCls).length > 0;
     for (var k in votes) {
       var row = votes[k];
       var v = valueOf(row);
       // Exclude rows whose class is unchecked in the legend.
-      // Rows with v == null (no data) or v === 0 have no class and are always included.
-      if (v != null && v > 0) {
+      // Rows with v == null (no data) are never exported. Rows with v === 0 have no
+      // legend class, so they are exported only when no class is unchecked.
+      if (v == null) continue;
+      if (v === 0) { if (anyHidden) continue; }
+      else {
         var ci = Math.min(classIndex(v), cls.colors.length - 1);
         if (hiddenCls[ci]) continue;   // this class is hidden — skip
       }
