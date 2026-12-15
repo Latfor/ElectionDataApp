@@ -362,19 +362,16 @@
     if (!cls) return [];
     var votes = currentVotes();
     var rows = [];
-    var anyHidden = Object.keys(hiddenCls).length > 0;
     for (var k in votes) {
       var row = votes[k];
+      // Never export rows with no data / Total = 0, or whose shaded field is 0 or missing,
+      // regardless of the legend checkboxes.
+      if (!row || !(row[0] > 0)) continue;
       var v = valueOf(row);
+      if (v == null || !(v > 0)) continue;
       // Exclude rows whose class is unchecked in the legend.
-      // Rows with v == null (no data) are never exported. Rows with v === 0 have no
-      // legend class, so they are exported only when no class is unchecked.
-      if (v == null) continue;
-      if (v === 0) { if (anyHidden) continue; }
-      else {
-        var ci = Math.min(classIndex(v), cls.colors.length - 1);
-        if (hiddenCls[ci]) continue;   // this class is hidden — skip
-      }
+      var ci = Math.min(classIndex(v), cls.colors.length - 1);
+      if (hiddenCls[ci]) continue;   // this class is hidden — skip
       var p = k.split("-");
       var countyName = (meta.counties[p[0]] || ("County " + p[0]));
       var hasWard = countiesWithWards(state.year)[p[0]];
